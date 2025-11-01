@@ -7,8 +7,9 @@ const esp32DataSchema = new mongoose.Schema({
   },
   sizeDetected: {
     type: String,
-    enum: ['Small', 'Medium', 'Large'],
-    required: true
+    enum: ['Unknown', 'Small', 'Medium', 'Large'],
+    required: true,
+    default: 'Unknown'
   },
   sensorReadings: {
     small: Boolean,

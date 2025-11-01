@@ -4,10 +4,11 @@
 
 using namespace websockets;
 
-const char* ssid = "COMMON AREA - AP1";
-const char* password = "rolis@rolis1c2";
-const char* websocket_server = "192.168.1.100";  // Update this to match your ESP32's IP
-const int websocket_port = 81;
+const char* ssid = "PLDTHOMEFIBRcxH7U";
+const char* password = "PLDTWIFIxqAa4";
+// Your computer's IP address where the Node.js backend is running
+const char* websocket_server = "192.168.1.8";
+const int websocket_port = 5000; // Node.js backend default port
 
 WebsocketsClient webSocket;
 
@@ -53,21 +54,33 @@ void onEventsCallback(WebsocketsEvent event, String data) {
 }
 
 void setupWiFi() {
+    Serial.println("\nConnecting to WiFi...");
+    Serial.print("SSID: ");
+    Serial.println(ssid);
+    
     WiFi.begin(ssid, password);
     while (WiFi.status() != WL_CONNECTED) {
         delay(500);
         Serial.print(".");
     }
-    Serial.println("WiFi connected");
-    Serial.print("IP Address: ");
+    Serial.println("\nWiFi connected!");
+    Serial.print("ESP32's IP Address: ");
     Serial.println(WiFi.localIP());
+    Serial.print("Trying to connect to WebSocket server at: ");
+    Serial.print(websocket_server);
+    Serial.print(":");
+    Serial.println(websocket_port);
     
     connectWebSocket();
 }
 
 void connectWebSocket() {
     while(!webSocket.connect(websocket_server, websocket_port, "/")) {
-        Serial.println("Failed to connect to WebSocket server, retrying...");
+        Serial.println("Failed to connect to WebSocket server... retrying in 2s");
+        Serial.print("Target: ws://");
+        Serial.print(websocket_server);
+        Serial.print(":");
+        Serial.println(websocket_port);
         delay(2000);
     }
     webSocket.onMessage(onMessageCallback);
@@ -76,12 +89,17 @@ void connectWebSocket() {
 
 void sendSensorData(int lastSize, bool small, bool med, bool large, bool ledStatus) {
     jsonDoc.clear();
-    jsonDoc["detectedSize"] = lastSize;
-    jsonDoc["small"] = small;
-    jsonDoc["medium"] = med;
-    jsonDoc["large"] = large;
-    jsonDoc["ledStatus"] = ledStatus;
     
+    // Send a simpler format that both backends can understand
+    jsonDoc["deviceId"] = "esp32_1";
+    jsonDoc["detectedSize"] = lastSize;
+        JsonObject sensors = jsonDoc.createNestedObject("sensors");
+        sensors["small"] = small ? 0 : 1;    // 0 = LOW = detected
+        sensors["medium"] = med ? 0 : 1;
+        sensors["large"] = large ? 0 : 1;
+    
+    jsonDoc["ledStatus"] = ledStatus;
+
     serializeJson(jsonDoc, jsonString);
     webSocket.send(jsonString);
 }

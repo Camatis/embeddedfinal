@@ -23,7 +23,10 @@ function Dashboard({ user, onLogout }) {
 
   useEffect(() => {
     // Create WebSocket connection
-    const ws = new WebSocket('ws://192.168.1.100:81'); // Replace with your ESP32 IP
+    // Use env var REACT_APP_WS_URL if provided, otherwise default to backend on port 5000
+    const defaultHost = window.location.hostname || 'localhost';
+    const wsUrl = process.env.REACT_APP_WS_URL || `ws://${defaultHost}:5000`;
+    const ws = new WebSocket(wsUrl);
     
     ws.onopen = () => {
       console.log('Connected to ESP32');
@@ -37,58 +40,52 @@ function Dashboard({ user, onLogout }) {
 
     ws.onmessage = (event) => {
       try {
-        const data = JSON.parse(event.data);
-        
+        const msg = JSON.parse(event.data);
+
+        // If message is broadcasted status from backend: { type: 'status', data: {...} }
+        const payload = msg.type === 'status' && msg.data ? msg.data : msg;
+
+        // payload may either be the backend DB shape (sensorReadings.small) or the ESP sketch flat shape (small)
+        const smallDetect = payload.sensorReadings ? !!payload.sensorReadings.small : !!payload.small;
+        const mediumDetect = payload.sensorReadings ? !!payload.sensorReadings.medium : !!payload.medium;
+        const largeDetect = payload.sensorReadings ? !!payload.sensorReadings.large : !!payload.large;
+
         // Update sensor states
         setSensorStates(prev => ({
-          small: { ...prev.small, detecting: data.small },
-          medium: { ...prev.medium, detecting: data.medium },
-          large: { ...prev.large, detecting: data.large }
+          small: { ...prev.small, detecting: smallDetect },
+          medium: { ...prev.medium, detecting: mediumDetect },
+          large: { ...prev.large, detecting: largeDetect }
         }));
 
-        // Update detected size based on ESP32 data
-        switch(data.detectedSize) {
-          case 1:
-            setDetectedSize('SMALL');
-            // Update sorting stats for small mangoes
-            setSortingStats(prev => ({
-              ...prev,
-              small: prev.small + 1,
-              total: prev.total + 1
-            }));
-            break;
-          case 2:
-            setDetectedSize('MEDIUM');
-            // Update sorting stats for medium mangoes
-            setSortingStats(prev => ({
-              ...prev,
-              medium: prev.medium + 1,
-              total: prev.total + 1
-            }));
-            break;
-          case 3:
-            setDetectedSize('LARGE');
-            // Update sorting stats for large mangoes
-            setSortingStats(prev => ({
-              ...prev,
-              large: prev.large + 1,
-              total: prev.total + 1
-            }));
-            break;
-          default:
-            setDetectedSize('N/A');
+        // Determine detected size - payload may provide numeric detectedSize or string label
+        let detected = 'N/A';
+        const detectedSize = payload.detectedSize || payload.lastDetectedSize || payload.sizeDetected || payload.size || payload.sizeDetected;
+        if (typeof detectedSize === 'number') {
+          if (detectedSize === 1) detected = 'SMALL';
+          else if (detectedSize === 2) detected = 'MEDIUM';
+          else if (detectedSize === 3) detected = 'LARGE';
+        } else if (typeof detectedSize === 'string') {
+          detected = detectedSize;
         }
 
-        // Add to sorting history with timestamp
-        if (data.detectedSize >= 1 && data.detectedSize <= 3) {
+        setDetectedSize(detected);
+
+        // Add to sorting history and stats when numeric code received
+        if (typeof detectedSize === 'number' && detectedSize >= 1 && detectedSize <= 3) {
           const timestamp = new Date().toLocaleTimeString();
           setSortingHistory(prev => {
-            const newHistory = [...prev, {
-              timestamp,
-              size: data.detectedSize === 1 ? 'SMALL' : data.detectedSize === 2 ? 'MEDIUM' : 'LARGE'
-            }];
-            // Keep only last 100 entries
+            const sizeLabel = detectedSize === 1 ? 'SMALL' : detectedSize === 2 ? 'MEDIUM' : 'LARGE';
+            const newHistory = [...prev, { timestamp, size: sizeLabel }];
             return newHistory.slice(-100);
+          });
+
+          setSortingStats(prev => {
+            const next = { ...prev };
+            if (detectedSize === 1) next.small += 1;
+            if (detectedSize === 2) next.medium += 1;
+            if (detectedSize === 3) next.large += 1;
+            next.total += 1;
+            return next;
           });
         }
       } catch (error) {

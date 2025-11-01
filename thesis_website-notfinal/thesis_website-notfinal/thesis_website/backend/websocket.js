@@ -13,26 +13,47 @@ function setupWebSocket(server) {
     ws.on('message', async (message) => {
       try {
         const data = JSON.parse(message);
-        
-        // Process ESP32 data
+
+        // Normalize incoming message formats - accept both the backend's own 'status' shape
+        // and the ESP32 sketch flat shape { detectedSize, small, medium, large, ledStatus }
+        let deviceId = data.deviceId || data.device_id || 'esp32';
+        let lastDetectedSize = data.lastDetectedSize || data.detectedSize || data.lastDetected || 0;
+
+        // Determine sensor booleans (true = detected)
+        const sensorReadings = {
+          small: false,
+          medium: false,
+          large: false
+        };
+
+        if (data.sensors) {
+          // sensors may be numeric (0 = LOW = detected) or boolean
+          sensorReadings.small = (typeof data.sensors.small === 'number') ? (data.sensors.small === 0) : !!data.sensors.small;
+          sensorReadings.medium = (typeof data.sensors.medium === 'number') ? (data.sensors.medium === 0) : !!data.sensors.medium;
+          sensorReadings.large = (typeof data.sensors.large === 'number') ? (data.sensors.large === 0) : !!data.sensors.large;
+        } else {
+          // flat properties from sketch: small/medium/large are booleans where true = detected
+          if (typeof data.small !== 'undefined') sensorReadings.small = !!data.small;
+          if (typeof data.medium !== 'undefined') sensorReadings.medium = !!data.medium;
+          if (typeof data.large !== 'undefined') sensorReadings.large = !!data.large;
+        }
+
+        const motorStatus = {
+          small: data.motors ? !!data.motors.small : false,
+          medium: data.motors ? !!data.motors.medium : false,
+          large: data.motors ? !!data.motors.large : false
+        };
+
         const esp32Data = new ESP32Data({
-          deviceId: data.deviceId,
-          sizeDetected: getSizeLabel(data.lastDetectedSize),
-          sensorReadings: {
-            small: data.sensors.small === 0,  // LOW (0) means detected
-            medium: data.sensors.medium === 0,
-            large: data.sensors.large === 0
-          },
-          motorStatus: {
-            small: data.motors ? data.motors.small : false,
-            medium: data.motors ? data.motors.medium : false,
-            large: data.motors ? data.motors.large : false
-          },
-          ledStatus: data.ledStatus || false
+          deviceId,
+          sizeDetected: getSizeLabel(lastDetectedSize),
+          sensorReadings,
+          motorStatus,
+          ledStatus: !!data.ledStatus
         });
-        
+
         await esp32Data.save();
-        
+
         // Broadcast updated status to all connected clients
         broadcastStatus(wss);
       } catch (err) {

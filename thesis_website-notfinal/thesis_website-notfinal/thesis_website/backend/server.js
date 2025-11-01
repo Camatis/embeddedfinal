@@ -160,6 +160,7 @@ app.get('/', (req, res) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
+// start the HTTP server (used by Express) and pass the same server to the WebSocket setup
+server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
